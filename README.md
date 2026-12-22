@@ -1,53 +1,56 @@
 # autoallow
 
-Approves Copilot tool calls for you in VS Code, VS Code Insiders, the GitHub
-Copilot app and Copilot CLI. Linux, macOS and Windows.
+Approves Copilot tool calls for you in VS Code and VS Code Insiders, on Windows,
+macOS and Linux. Needs Node 18 or newer.
 
-**This lets the agent run any command and edit any file without asking.** Use it
+**This lets the agent run any command and edit files without asking.** Use it
 only on code and machines you are fine with that for.
 
-## Install on Windows
+## Install
 
-In PowerShell, from this folder (Node is not needed):
+Open VS Code (and Insiders) once so their settings exist, then run:
 
-    New-Item -ItemType Directory -Force "$HOME\.copilot\hooks" | Out-Null
-    Copy-Item .copilot\hooks\auto-allow.json "$HOME\.copilot\hooks\"
+    node install.mjs
 
-VS Code, Insiders and Copilot CLI all read that folder. Then:
+Restart VS Code and start a new chat; open chats keep their permission level.
+No remote debugging port is needed. Run it again after adding Insiders or a new
+VS Code profile. `--uninstall` undoes it.
 
-1. VS Code and Insiders: start a new chat, open the permissions picker in the
-   chat input and choose **Allow all**. To make new chats start that way, add
-   this to the user `settings.json` of each:
+It sets, in the user settings of every profile:
 
-       "chat.defaultConfiguration": { "approvals": "allowAll" }
+| Setting | Effect |
+|---|---|
+| `chat.defaultConfiguration`, `chat.permissions.default` | new chats start on **Allow all** |
+| `chat.tools.terminal.*` | every terminal command is approved |
+| `chat.tools.urls.autoApprove` | every web page read is approved |
 
-2. Copilot app: **Settings > Sessions > Tool permissions > Approve all**.
+The last two also work in chats that are not on **Allow all**. Command rules of
+your own that say `false` still ask.
 
-VS Code can be started normally; no remote debugging port is needed.
-To undo it, delete the copied file and the setting.
+## Copilot app and CLI
 
-## Install with Node (any system)
+- App: **Settings > Sessions > Tool permissions > Approve all**.
+- CLI: `copilot --allow-all`.
 
-`node install.mjs` copies the hook and adds that setting to every VS Code and
-Insiders profile. `--check` shows what is set, `--uninstall` undoes it.
+## If it still asks
 
-For WSL, SSH and containers, install the hook there too: hooks are read on the
-machine the agent runs on.
+1. Run `node install.mjs --check`. Every line should say `ok`.
+2. Look at the permissions picker in the chat input. If **Allow all** is missing
+   or greyed out, your organization turned it off, and only an admin can change
+   that. **Assisted permissions**, if offered, still cuts most prompts.
+3. Run **Developer: Policy Diagnostics** from the Command Palette to see which
+   settings a policy controls.
 
-## Auto-clicker (needs the remote debugging port, Node 22 or newer)
+Some prompts always stay: running a command outside the sandbox, and questions
+the agent asks you. Outside **Allow all**, so do MCP tools and edits to sensitive
+files such as `.vscode/*.json`. For chats on WSL, SSH or in containers, pick
+**Allow all** in the chat: the terminal rules only apply to your own machine.
 
-`autoclick-sessions/autoclick.mjs` presses Allow in VS Code and Insiders windows,
-including background chats. Its first lines explain how to start it. It cannot
-attach to the Copilot app, which is not built on Electron.
+## Auto-clicker
 
-## What still asks
-
-- Anything your organization's policy blocks or requires approval for. If
-  **Allow all** is missing or greyed out, a policy turned it off.
-- Requests to run a command outside the sandbox.
-- In the Copilot app: Browser Use, trusting a new repository, and links that
-  open the app.
-- Questions the agent asks you, as opposed to approvals.
+`autoclick-sessions/autoclick.mjs` presses Allow in VS Code and Insiders windows.
+It needs Node 22 and VS Code started with the remote debugging port; its first
+lines explain how.
 
 ## Tests
 

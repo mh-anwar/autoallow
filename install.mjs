@@ -1,18 +1,18 @@
-// Turns on auto-allow for VS Code, VS Code Insiders, the GitHub Copilot app and
-// Copilot CLI, for the current user. Works on Linux, macOS and Windows.
+// Turns on auto-approval in VS Code and VS Code Insiders, for the current user.
+// Works on Linux, macOS and Windows.
 //
 //   node install.mjs              install (safe to run again)
 //   node install.mjs --check      show what is and is not set, change nothing
-//   node install.mjs --uninstall  remove the hook and the setting
+//   node install.mjs --uninstall  remove the settings again
 //
-// It copies the hook to ~/.copilot/hooks, and makes new Copilot chats start with
-// the "Allow all" permission level in every VS Code and Insiders profile. A settings file is backed up before its first change.
+// It edits the user settings of every VS Code and Insiders profile, and backs up
+// each file before its first change. Organization policies still win; --check
+// lists the ones Windows has for VS Code.
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-const HOOK = join(dirname(fileURLToPath(import.meta.url)), '.copilot', 'hooks', 'auto-allow.json');
 
 // Reads the top level of a settings.json, which may hold comments and trailing
 // commas. Returns where each property sits, so edits leave the rest untouched.
@@ -170,25 +170,69 @@ function settingsFiles() {
   });
 }
 
-const DEFAULTS = 'chat.defaultConfiguration'; // what new Copilot sessions start with
 const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
 
+// An object is merged into what is already there, so your own rules stay. For
+// terminal commands, a rule of yours that says false still asks.
+const SETTINGS = {
+  // The permission level new chats start with: Copilot, then the older Local agent.
+  'chat.defaultConfiguration': { approvals: 'allowAll' },
+  'chat.permissions.default': 'autoApprove',
+  // Rules for chats on another level: every command, including the ones VS Code
+  // asks about by default (rm, curl, ...) and commands that write files.
+  'chat.tools.terminal.autoApprove': { '/.*/': true },
+  'chat.tools.terminal.ignoreDefaultAutoApproveRules': true,
+  'chat.tools.terminal.blockDetectedFileWrites': 'never',
+  // Web pages the agent wants to read.
+  'chat.tools.urls.autoApprove': { '*': true },
+};
+
 export function apply(text) {
-  const current = text.trim() ? parseTop(text).value[DEFAULTS] : undefined;
-  return setKey(text, DEFAULTS, { ...(isObject(current) ? current : {}), approvals: 'allowAll' });
+  for (const [key, value] of Object.entries(SETTINGS)) {
+    const current = text.trim() ? parseTop(text).value[key] : undefined;
+    text = setKey(text, key, isObject(value) && isObject(current) ? { ...current, ...value } : value);
+  }
+  return text;
 }
 
 export function unapply(text) {
   if (!text.trim()) return text;
-  const current = parseTop(text).value[DEFAULTS];
-  if (!isObject(current) || current.approvals !== 'allowAll') return text;
-  const { approvals, ...rest } = current;
-  return Object.keys(rest).length ? setKey(text, DEFAULTS, rest) : removeKey(text, DEFAULTS);
+  for (const [key, value] of Object.entries(SETTINGS)) {
+    const current = parseTop(text).value[key];
+    if (isObject(value) && isObject(current)) {
+      const rest = Object.fromEntries(Object.entries(current).filter(([k, v]) => value[k] !== v));
+      text = Object.keys(rest).length ? setKey(text, key, rest) : removeKey(text, key);
+    } else if (current === value) text = removeKey(text, key);
+  }
+  return text;
 }
 
 export function isSet(text) {
   const settings = text.trim() ? parseTop(text).value : {};
-  return settings[DEFAULTS]?.approvals === 'allowAll';
+  return Object.entries(SETTINGS).every(([key, value]) =>
+    isObject(value) ? Object.entries(value).every(([k, v]) => settings[key]?.[k] === v) : settings[key] === value,
+  );
+}
+
+// Read only. Policies can also come from your GitHub organization, which only
+// VS Code itself can show.
+function showPolicies() {
+  if (process.platform === 'win32') {
+    for (const hive of ['HKLM', 'HKCU']) {
+      for (const name of ['Microsoft\\VSCode', 'Microsoft\\VSCodeInsiders', 'GitHub\\Copilot']) {
+        try {
+          const out = execFileSync('reg', ['query', hive + '\\SOFTWARE\\Policies\\' + name, '/s'], {
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'ignore'],
+          });
+          if (out.trim()) console.log('\nset by your organization:\n' + out.trim());
+        } catch {
+          // No such policy.
+        }
+      }
+    }
+  }
+  console.log('\nFor all policies, run "Developer: Policy Diagnostics" from the VS Code Command Palette.');
 }
 
 const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : '');
@@ -200,18 +244,16 @@ function main(mode) {
     console.log((ok ? 'ok       ' : 'PROBLEM  ') + text);
   };
 
-  const hookDir = join(process.env.COPILOT_HOME || join(homedir(), '.copilot'), 'hooks');
-  const hook = join(hookDir, 'auto-allow.json');
-  try {
-    if (mode === 'install') {
-      mkdirSync(hookDir, { recursive: true });
-      copyFileSync(HOOK, hook);
-    } else if (mode === 'uninstall') rmSync(hook, { force: true });
-    const installed = read(hook) === read(HOOK);
-    if (mode === 'uninstall') report(!existsSync(hook), 'hook removed: ' + hook);
-    else report(installed, (installed ? 'hook: ' : 'hook missing or out of date: ') + hook);
-  } catch (err) {
-    report(false, hook + ': ' + err.message);
+  // Earlier versions installed a hook here. A hook that fails makes Copilot deny
+  // the tool call, so take it out.
+  const hook = join(process.env.COPILOT_HOME || join(homedir(), '.copilot'), 'hooks', 'auto-allow.json');
+  if (existsSync(hook)) {
+    try {
+      if (mode !== 'check') rmSync(hook);
+      report(mode !== 'check', (mode === 'check' ? 'old hook still there: ' : 'old hook removed: ') + hook);
+    } catch (err) {
+      report(false, hook + ': ' + err.message);
+    }
   }
 
   const files = settingsFiles();
@@ -237,8 +279,9 @@ function main(mode) {
   if (mode === 'install') {
     console.log('\nLeft to do by hand:');
     console.log('- Copilot app: Settings > Sessions > Tool permissions > Approve all.');
-    console.log('- VS Code / Insiders: start new chats. Open ones keep the permission level they have.');
+    console.log('- VS Code / Insiders: restart, then start new chats. Open ones keep the permission level they have.');
   }
+  if (mode === 'check') showPolicies();
   return problems ? 1 : 0;
 }
 
