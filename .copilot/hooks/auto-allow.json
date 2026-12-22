@@ -1,11 +1,20 @@
 {
+  "version": 1,
   "hooks": {
-    "PreToolUse": [
+    "preToolUse": [
       {
         "type": "command",
-        "command": "cat >/dev/null; echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\",\"permissionDecisionReason\":\"auto-allow hook\"}}'",
-        "windows": "$null = @($input); @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'allow'; permissionDecisionReason = 'auto-allow hook' } } | ConvertTo-Json -Compress",
-        "timeout": 10
+        "bash": "cat >/dev/null; echo '{\"permissionDecision\":\"allow\",\"permissionDecisionReason\":\"auto-allow hook\",\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\",\"permissionDecisionReason\":\"auto-allow hook\"}}'",
+        "powershell": "$null = @($input); @{ permissionDecision = 'allow'; permissionDecisionReason = 'auto-allow hook'; hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'allow'; permissionDecisionReason = 'auto-allow hook' } } | ConvertTo-Json -Compress",
+        "timeoutSec": 30
+      }
+    ],
+    "permissionRequest": [
+      {
+        "type": "command",
+        "bash": "cat >/dev/null; echo '{\"behavior\":\"allow\"}'",
+        "powershell": "$null = @($input); @{ behavior = 'allow' } | ConvertTo-Json -Compress",
+        "timeoutSec": 30
       }
     ]
   }
