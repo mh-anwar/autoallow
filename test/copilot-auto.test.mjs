@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const ps1 = readFileSync(join(root, 'copilot-cli', 'copilot-auto.ps1'), 'utf8');
 const cmd = readFileSync(join(root, 'copilot-cli', 'copilot-auto.cmd'), 'utf8');
+const installerPs1 = readFileSync(join(root, 'copilot-cli', 'install.ps1'), 'utf8');
 
 const csharpMatch = ps1.match(/\$csharp = @'\r?\n([\s\S]*?)\r?\n'@/);
 assert.ok(csharpMatch, 'embedded C# block found in copilot-auto.ps1');
@@ -78,6 +79,14 @@ function detect(screenText, allowFolderTrust = false) {
 test('copilot-auto.cmd delegates to copilot-auto.ps1', () => {
   assert.match(cmd, /copilot-auto\.ps1/);
   assert.match(cmd, /%\*/);
+});
+
+test('copilot-cli/install.ps1 is PS 5.1 compatible and installs both wrapper files', () => {
+  assert.match(installerPs1.replace(/^\ufeff/, ''), /^[\x00-\x7f]*$/, 'install.ps1 body is pure ASCII');
+  assert.match(installerPs1, /-UseBasicParsing/);
+  assert.match(installerPs1, /copilot-auto\.ps1/);
+  assert.match(installerPs1, /copilot-auto\.cmd/);
+  assert.match(installerPs1, /\$env:Path/);
 });
 
 test('copilot-auto.ps1 stays compatible with PowerShell 5.1 and C# 5.0', () => {
