@@ -31,6 +31,7 @@ your own that say `false` still ask.
 
 - App: **Settings > Sessions > Tool permissions > Approve all**.
 - CLI: `copilot --allow-all`.
+- CLI without `--allow-all` (Windows): run `copilot-cli\copilot-auto.ps1` (or `copilot-cli\copilot-auto.cmd` from `cmd`). It wraps `copilot` in a Windows ConPTY, passes all arguments through unchanged, and presses `1` (**Yes**) when a tool permission prompt appears. Press `Ctrl+]` anytime to pause or resume, and pass `--auto-trust` if you also want it to accept the initial folder-trust prompt. Needs no extra installs (works on Windows PowerShell 5.1, PowerShell 7+, and Windows Terminal).
 
 ## If it still asks
 
