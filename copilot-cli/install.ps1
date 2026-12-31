@@ -65,7 +65,103 @@ if (-not $alreadyInProc) {
     $env:Path = if ($env:Path) { $env:Path.TrimEnd(';') + ';' + $installDir } else { $installDir }
 }
 
+# Configure Copilot CLI user settings (~/.copilot/settings.json or $COPILOT_HOME/settings.json)
+# with claude-haiku-5.5 @ xhigh, context management tools enabled, and a cleaner, calmer UI.
+function Set-NestedProp([object]$obj, [string]$dotKey, [object]$val) {
+    $parts = $dotKey.Split('.')
+    $cur = $obj
+    for ($i = 0; $i -lt $parts.Length - 1; $i++) {
+        $k = $parts[$i]
+        $prop = $cur.PSObject.Properties[$k]
+        if ($null -eq $prop -or $null -eq $prop.Value -or -not ($prop.Value -is [PSCustomObject])) {
+            $child = New-Object PSObject
+            $cur | Add-Member -MemberType NoteProperty -Name $k -Value $child -Force
+            $cur = $child
+        } else {
+            $cur = $prop.Value
+        }
+    }
+    $leaf = $parts[$parts.Length - 1]
+    $cur | Add-Member -MemberType NoteProperty -Name $leaf -Value $val -Force
+}
+
+$desiredSettings = [ordered]@{
+    'model'                           = 'claude-haiku-5.5'
+    'effortLevel'                     = 'xhigh'
+    'contextManagementTools'          = $true
+    'subagents.contextManagementTools'= $true
+    'toolSearch'                      = $true
+    'experimental'                    = $true
+    'keepAlive'                       = 'busy'
+    'ide.openDiffOnEdit'              = $false
+    'banner'                          = 'never'
+    'theme'                           = 'dim'
+    'transparentBackground'           = $true
+    'tabs.enabled'                    = $false
+    'sidebar.enabled'                 = $false
+    'scrollbar'                       = $false
+    'timelineExpansion'               = 'collapsed'
+    'showReasoning'                   = $false
+    'reasoningSummary'                = 'concise'
+    'showTimestamps'                  = $false
+    'showTimelineTimestamps'          = $false
+    'showToolDurations'               = $false
+    'renderHexColors'                 = $false
+    'terminalProgress'                = $false
+    'pinnedPrompts'                   = $false
+    'footer.showQuota'                = $true
+    'footer.showModelEffort'          = $true
+    'footer.showContextWindow'        = $true
+    'footer.showUsername'             = $false
+    'footer.showCiStatus'             = $false
+    'footer.showPullRequest'          = $false
+    'footer.showSchedules'            = $false
+    'footer.showAgent'                = $false
+    'footer.showCodeChanges'          = $false
+}
+
+$copilotHome = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { Join-Path $HOME '.copilot' }
+$settingsPath = Join-Path $copilotHome 'settings.json'
+$settingsApplied = $false
+
+try {
+    New-Item -ItemType Directory -Path $copilotHome -Force | Out-Null
+    $settingsObj = $null
+    if (Test-Path -LiteralPath $settingsPath -PathType Leaf) {
+        $backupPath = $settingsPath + '.autoallow-backup'
+        if (-not (Test-Path -LiteralPath $backupPath -PathType Leaf)) {
+            Copy-Item -LiteralPath $settingsPath -Destination $backupPath -Force
+        }
+        $rawSettings = [System.IO.File]::ReadAllText($settingsPath, [System.Text.Encoding]::UTF8)
+        if (-not [string]::IsNullOrWhiteSpace($rawSettings)) {
+            $settingsObj = $rawSettings | ConvertFrom-Json
+        }
+    }
+    if ($null -eq $settingsObj) {
+        $settingsObj = New-Object PSObject
+    }
+    foreach ($entry in $desiredSettings.GetEnumerator()) {
+        Set-NestedProp $settingsObj $entry.Key $entry.Value
+    }
+    $outJson = ($settingsObj | ConvertTo-Json -Depth 10) + "`n"
+    [System.IO.File]::WriteAllText($settingsPath, $outJson, (New-Object System.Text.UTF8Encoding($false)))
+    $settingsApplied = $true
+} catch {
+    # Fallback to `copilot config` if existing settings.json contains JSONC comments.
+    $copilotBin = Get-Command copilot -ErrorAction SilentlyContinue
+    if ($copilotBin) {
+        foreach ($entry in $desiredSettings.GetEnumerator()) {
+            $strVal = if ($entry.Value -is [bool]) { if ($entry.Value) { 'true' } else { 'false' } } else { [string]$entry.Value }
+            & $copilotBin.Source config $entry.Key $strVal 2>$null | Out-Null
+        }
+        $settingsApplied = $true
+    }
+}
+
 Write-Host ''
 Write-Host ("Installed copilot-auto to " + $installDir) -ForegroundColor Green
+if ($settingsApplied) {
+    Write-Host ("Configured Copilot CLI defaults in " + $settingsPath + " (claude-haiku-5.5 @ xhigh, contextManagementTools on, calmer UI)") -ForegroundColor Green
+}
 Write-Host 'Ready now -- run: copilot-auto'
 Write-Host '(Pass any copilot args, e.g. copilot-auto --resume. Press Ctrl+] to pause/resume.)'
